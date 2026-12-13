@@ -67,6 +67,17 @@ android {
         }
     }
 
+    // APK 输出名带上版本号、ABI 和构建类型，避免 debug/release、不同版本互相覆盖或分不清。
+    applicationVariants.all {
+        val variant = this
+        outputs.all {
+            val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            val abi = filters.firstOrNull { it.filterType == "ABI" }?.identifier ?: "universal"
+            output.outputFileName =
+                "home-ktv-tv-${variant.versionName}-${abi}-${variant.buildType.name}.apk"
+        }
+    }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true

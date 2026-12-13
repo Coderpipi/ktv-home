@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -100,7 +101,8 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     private var audioTrackCount: Int = 1
     private var lyricLines: List<LyricLine> = emptyList()
     private var lastLyricIndex = -1
-    private var lastProgressReportMs = Long.MIN_VALUE
+    /** 上次上行播放进度的时间（elapsedRealtime）；切歌/重唱时必须重置。 */
+    private var lastProgressSentAtMs = -1L
     private val clock = android.os.Handler(android.os.Looper.getMainLooper())
     private val clockTick = object : Runnable {
         override fun run() {
@@ -180,10 +182,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             context = this,
             onProgress = { pos ->
                 // UI 以高频本地时钟平滑刷新，服务端进度仍保持 1s 上报频率。
-                if (lastProgressReportMs == Long.MIN_VALUE || pos - lastProgressReportMs >= 1_000L) {
-                    lastProgressReportMs = pos
-                    socket?.sendProgress(pos)
-                }
+                reportProgress(pos)
                 runOnUiThread { updateProgress(pos) }
             },
             onFinished = { socket?.sendFinished() },
@@ -234,6 +233,20 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         binding.audioProgress.progress = 420
         binding.txtAudioElapsed.text = "01:42"
         binding.txtAudioDuration.text = "04:03"
+    }
+
+    /**
+     * 按墙上时钟限流上报播放进度（每 1s 最多一次）。
+     *
+     * 不能用 positionMs 差值节流：切歌/重唱后位置回到 0，会一直小于上一首
+     * 最后上报的位置，导致新歌长时间没有 progress 事件。
+     */
+    private fun reportProgress(positionMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        if (lastProgressSentAtMs < 0L || now - lastProgressSentAtMs >= PROGRESS_REPORT_INTERVAL_MS) {
+            lastProgressSentAtMs = now
+            socket?.sendProgress(positionMs)
+        }
     }
 
     override fun onDestroy() {
@@ -617,6 +630,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         if (event == PLAYBACK_RESTARTED_EVENT) {
             engine?.restart()
             lastLyricIndex = -1
+            lastProgressSentAtMs = -1L
             updateProgress(0L)
         }
         if (event == VOCAL_CHANGED_EVENT) refreshVocalTrackMapping(snapshot)
@@ -675,6 +689,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         // idle 或无当前曲目：停止、回待机页
         if (snapshot.state == "idle" || playing == null || songId == null) {
             currentQueueId = null
+            lastProgressSentAtMs = -1L
             engine?.stop()
             binding.txtLyricPrevious.stopAnimation()
             binding.txtAudioLyricCurrent.stopAnimation()
@@ -698,6 +713,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
 
         // 换歌：拉详情取文件源 → 播放
         currentQueueId = playing.queueId
+        lastProgressSentAtMs = -1L
         val targetQueueId = playing.queueId
         val audioMode = playing.song?.mediaType.equals("AUDIO", ignoreCase = true)
         lyricLines = emptyList()
@@ -1018,6 +1034,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     companion object {
         /** 二维码请求边长（服务端在 [120,1080] 内钳制）；待机占位框 220dp，取 540 兼顾高密度电视清晰度。 */
         private const val QR_SIZE_PX = 540
+        private const val PROGRESS_REPORT_INTERVAL_MS = 1_000L
         private const val PROGRESS_HIDE_DELAY_MS = 5_000L
         private const val VOCAL_CHANGED_EVENT = "vocal_changed"
         private const val PLAYBACK_RESTARTED_EVENT = "playback_restarted"

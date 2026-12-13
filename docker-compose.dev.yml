@@ -7,7 +7,7 @@ services:
     container_name: ktv-db-dev
     volumes:
       - type: bind
-        source: ./postgres-dev
+        source: /home/lbw/data/postgres-dev
         target: /var/lib/postgresql/data
         bind:
           create_host_path: true

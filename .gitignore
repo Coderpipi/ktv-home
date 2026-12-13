@@ -37,3 +37,9 @@ music/
 backend/data/
 /data/
 backend/src/main/resources/application-local.yml
+
+
+# ===== env =====
+*.env
+*.env.*
+!.env.example
