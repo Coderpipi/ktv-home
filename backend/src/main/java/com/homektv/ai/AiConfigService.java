@@ -15,7 +15,6 @@ import java.net.URI;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 
 @Service
 public class AiConfigService {
@@ -39,7 +38,8 @@ public class AiConfigService {
     @Transactional(readOnly = true)
     public ConfigResponse response() {
         ResolvedConfig config = resolve();
-        Map<String, Object> capabilities = setting("capabilities", Map.of(), new TypeReference<>() {});
+        Map<String, Object> capabilities = setting("capabilities", Map.of(), new TypeReference<>() {
+        });
         String lastTestAt = setting("last_test_at", "", String.class);
         return new ConfigResponse(config.enabled(), config.baseUrl(), config.bulkModel(), config.reasoningModel(),
                 config.timeoutSeconds(), config.identityThreshold(), config.classificationThreshold(), config.jsonMode(),
@@ -103,12 +103,16 @@ public class AiConfigService {
     public void requireConfigured() {
         ResolvedConfig config = resolve();
         if (!config.enabled()) throw new ApiException("AI_DISABLED", "AI 分析未启用，请先配置 AI 模型");
-        if (config.baseUrl().isBlank()) throw new ApiException("AI_BASE_URL_MISSING", "AI API Base URL 未配置，请先配置 AI 模型");
+        if (config.baseUrl().isBlank())
+            throw new ApiException("AI_BASE_URL_MISSING", "AI API Base URL 未配置，请先配置 AI 模型");
         if (config.apiKey().isBlank()) throw new ApiException("AI_KEY_MISSING", "AI API Key 未配置，请先配置 AI 模型");
-        if (config.bulkModel().isBlank()) throw new ApiException("AI_MODEL_MISSING", "批量模型 ID 未配置，请先配置 AI 模型");
+        if (config.bulkModel().isBlank())
+            throw new ApiException("AI_MODEL_MISSING", "批量模型 ID 未配置，请先配置 AI 模型");
     }
 
-    /** Returns whether an AI request can be made without throwing a user-facing configuration error. */
+    /**
+     * Returns whether an AI request can be made without throwing a user-facing configuration error.
+     */
     public boolean isConfigured() {
         ResolvedConfig config = resolve();
         return config.enabled() && !config.baseUrl().isBlank() && !config.apiKey().isBlank()
@@ -116,10 +120,16 @@ public class AiConfigService {
     }
 
     private void validate(ConfigUpdate value) {
+        if (Boolean.FALSE.equals(value.enabled)) {
+            return;
+        }
+
         String baseUrl = value.baseUrl() == null ? "" : value.baseUrl().trim();
-        if (Boolean.TRUE.equals(value.enabled()) && baseUrl.isBlank())
+        if (baseUrl.isBlank()) {
             throw new ApiException("INVALID_AI_CONFIG", "启用 AI 时必须填写 API Base URL");
-        if (!baseUrl.isBlank()) normalizeBaseUrl(baseUrl);
+        } else {
+            normalizeBaseUrl(baseUrl);
+        }
         if (value.bulkModel() == null || value.bulkModel().isBlank() || value.bulkModel().length() > 200)
             throw new ApiException("INVALID_AI_CONFIG", "批量模型 ID 不能为空且不能超过 200 个字符");
         if (value.reasoningModel() != null && value.reasoningModel().length() > 200)
@@ -128,13 +138,18 @@ public class AiConfigService {
             throw new ApiException("INVALID_AI_CONFIG", "请求超时必须在 5 到 600 秒之间");
         if (!between(value.identityThreshold()) || !between(value.classificationThreshold()))
             throw new ApiException("INVALID_AI_CONFIG", "自动应用阈值必须在 0 到 1 之间");
-        try { JsonMode.valueOf((value.jsonMode() == null ? "AUTO" : value.jsonMode()).toUpperCase()); }
-        catch (Exception e) { throw new ApiException("INVALID_AI_CONFIG", "JSON 模式无效"); }
+        try {
+            JsonMode.valueOf((value.jsonMode() == null ? "AUTO" : value.jsonMode()).toUpperCase());
+        } catch (Exception e) {
+            throw new ApiException("INVALID_AI_CONFIG", "JSON 模式无效");
+        }
         if (value.bulkConcurrency() < 1 || value.bulkConcurrency() > 10 || value.reasoningConcurrency() < 1 || value.reasoningConcurrency() > 5)
             throw new ApiException("INVALID_AI_CONFIG", "AI 并发数超出允许范围");
     }
 
-    private boolean between(double value) { return value >= 0 && value <= 1; }
+    private boolean between(double value) {
+        return value >= 0 && value <= 1;
+    }
 
     private String normalizeBaseUrl(String value) {
         if (value == null || value.trim().isBlank()) return "";
@@ -179,13 +194,21 @@ public class AiConfigService {
 
     private <T> T setting(String key, T fallback, Class<T> type) {
         return settings.findById(PREFIX + key).map(Setting::getValue).map(json -> {
-            try { return mapper.readValue(json, type); } catch (Exception ignored) { return fallback; }
+            try {
+                return mapper.readValue(json, type);
+            } catch (Exception ignored) {
+                return fallback;
+            }
         }).orElse(fallback);
     }
 
     private <T> T setting(String key, T fallback, TypeReference<T> type) {
         return settings.findById(PREFIX + key).map(Setting::getValue).map(json -> {
-            try { return mapper.readValue(json, type); } catch (Exception ignored) { return fallback; }
+            try {
+                return mapper.readValue(json, type);
+            } catch (Exception ignored) {
+                return fallback;
+            }
         }).orElse(fallback);
     }
 
@@ -195,8 +218,11 @@ public class AiConfigService {
             created.setKey(PREFIX + key);
             return created;
         });
-        try { setting.setValue(mapper.writeValueAsString(value)); }
-        catch (Exception e) { throw new IllegalStateException("AI 配置序列化失败", e); }
+        try {
+            setting.setValue(mapper.writeValueAsString(value));
+        } catch (Exception e) {
+            throw new IllegalStateException("AI 配置序列化失败", e);
+        }
         settings.save(setting);
     }
 
@@ -206,13 +232,19 @@ public class AiConfigService {
     }
 
     private JsonMode jsonMode(String value) {
-        try { return JsonMode.valueOf(value == null ? "AUTO" : value.toUpperCase()); }
-        catch (Exception ignored) { return JsonMode.AUTO; }
+        try {
+            return JsonMode.valueOf(value == null ? "AUTO" : value.toUpperCase());
+        } catch (Exception ignored) {
+            return JsonMode.AUTO;
+        }
     }
 
-    private String blank(String value) { return value == null ? "" : value.trim(); }
+    private String blank(String value) {
+        return value == null ? "" : value.trim();
+    }
 
-    public enum JsonMode { AUTO, FORCE, PROMPT_ONLY }
+    public enum JsonMode {AUTO, FORCE, PROMPT_ONLY}
+
     public record ResolvedConfig(boolean enabled, String baseUrl, String bulkModel, String reasoningModel,
                                  int timeoutSeconds, double identityThreshold, double classificationThreshold,
                                  JsonMode jsonMode, int bulkConcurrency, int reasoningConcurrency, String apiKey) {
@@ -220,13 +252,17 @@ public class AiConfigService {
             return "REASONING".equals(role) && reasoningModel != null && !reasoningModel.isBlank() ? reasoningModel : bulkModel;
         }
     }
+
     public record ConfigUpdate(boolean enabled, String baseUrl, String apiKey, Boolean clearApiKey,
                                String bulkModel, String reasoningModel, int timeoutSeconds,
                                double identityThreshold, double classificationThreshold, String jsonMode,
-                               int bulkConcurrency, int reasoningConcurrency) { }
+                               int bulkConcurrency, int reasoningConcurrency) {
+    }
+
     public record ConfigResponse(boolean enabled, String baseUrl, String bulkModel, String reasoningModel,
                                  int timeoutSeconds, double identityThreshold, double classificationThreshold,
                                  JsonMode jsonMode, int bulkConcurrency, int reasoningConcurrency,
                                  boolean apiKeyConfigured, String apiKeySuffix, Map<String, String> sources,
-                                 Map<String, Object> capabilities, String lastTestAt) { }
+                                 Map<String, Object> capabilities, String lastTestAt) {
+    }
 }

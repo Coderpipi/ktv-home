@@ -2,7 +2,7 @@ spring:
   application:
     name: home-ktv-server
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ktv}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://192.168.31.170:5432/ktv}
     username: ${SPRING_DATASOURCE_USERNAME:ktv}
     password: ${SPRING_DATASOURCE_PASSWORD:ktv}
   jpa:
