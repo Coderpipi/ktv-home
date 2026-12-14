@@ -7,19 +7,20 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
-import androidx.media3.common.MediaItem
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
+import com.homektv.tv.player.PlaybackEngine.Companion.VIDEO_STALL_THRESHOLD_MS
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -49,7 +50,8 @@ class PlaybackEngine(
     var onExternalVolumeChange: ((volumePercent: Int) -> Unit)? = null
 
     /** 防止 applyVolume 自己写系统音量时被观察者误判为外部变更。 */
-    @Volatile private var applyingSystemVolume = false
+    @Volatile
+    private var applyingSystemVolume = false
     private var lastAppliedStreamIdx = -1
 
     // 腾讯极光等 ROM 在系统层拦截音量键直送媒体会话，App 的 dispatchKeyEvent 根本收不到；
@@ -69,7 +71,8 @@ class PlaybackEngine(
 
     init {
         appContext.contentResolver.registerContentObserver(
-            android.provider.Settings.System.CONTENT_URI, true, systemVolumeObserver)
+            android.provider.Settings.System.CONTENT_URI, true, systemVolumeObserver
+        )
     }
 
     /** 当前正在播放的 fileId，用于避免同一首重复 setMediaItem 打断播放。 */
@@ -80,6 +83,7 @@ class PlaybackEngine(
     private var vocalRequestAt: Long = 0L
     private var playRequestAt: Long = 0L
     private var awaitingTracks = false
+
     /** 最后一帧视频上屏时间（elapsedRealtime）；0 表示尚无帧。 */
     private var lastVideoFrameAt: Long = 0L
     private var videoStallRecoveries = 0
@@ -289,7 +293,10 @@ class PlaybackEngine(
         appliedSelectionGroup = group
         appliedSelectionTrack = localIndex
         val elapsed = SystemClock.elapsedRealtime() - vocalRequestAt
-        Log.d(TAG, "vocal mode=$requestedVocalMode track=$index groupTrack=$localIndex groups=${audioGroups.map { it.length }} applied in ${elapsed}ms")
+        Log.d(
+            TAG,
+            "vocal mode=$requestedVocalMode track=$index groupTrack=$localIndex groups=${audioGroups.map { it.length }} applied in ${elapsed}ms"
+        )
     }
 
     /** 当前媒体时长，供 TV-02 进度条展示。 */
@@ -355,6 +362,7 @@ class PlaybackEngine(
                     stopProgressTicker()
                     onFinished()
                 }
+
                 Player.STATE_READY -> startProgressTicker()
                 else -> {}
             }
@@ -393,6 +401,7 @@ class PlaybackEngine(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> true
+
             else -> false
         }
     }

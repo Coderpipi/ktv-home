@@ -34,6 +34,19 @@
 
     <!-- 播放 -->
     <string name="play_error">当前歌曲无法播放，已跳过</string>
+    <string name="control_play">播放</string>
+    <string name="control_pause">暂停</string>
+    <string name="control_next">切歌</string>
+    <string name="control_restart">重唱</string>
+    <string name="control_vocal_original">原唱</string>
+    <string name="control_vocal_accompaniment">伴唱</string>
+    <string name="control_volume_up">音量+</string>
+    <string name="control_volume_down">音量-</string>
+    <string name="control_mute">静音</string>
+    <string name="control_unmute">取消静音</string>
+    <string name="control_queue">队列</string>
+    <string name="control_mic_on">麦克风：开</string>
+    <string name="control_mic_off">麦克风：关</string>
 
     <!-- 二维码 -->
     <string name="qr_loading">二维码加载中…</string>

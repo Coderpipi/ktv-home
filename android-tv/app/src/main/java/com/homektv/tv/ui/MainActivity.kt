@@ -6,47 +6,48 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Bundle
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.KeyEvent
-import android.widget.Toast
-import android.widget.TextView
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.FrameLayout
-import android.view.Gravity
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.TimeUnit
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.lifecycle.lifecycleScope
 import androidx.core.content.FileProvider
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.homektv.tv.BuildConfig
 import com.homektv.tv.R
 import com.homektv.tv.databinding.ActivityMainBinding
+import com.homektv.tv.net.ApkPackageInfo
 import com.homektv.tv.net.AppConfig
 import com.homektv.tv.net.KtvSocket
 import com.homektv.tv.net.MediaApi
-import com.homektv.tv.net.ApkPackageInfo
 import com.homektv.tv.net.QueueSnapshot
 import com.homektv.tv.net.StandbyContent
-import com.homektv.tv.player.PlaybackEngine
 import com.homektv.tv.player.EffectPlayer
 import com.homektv.tv.player.LrcParser
 import com.homektv.tv.player.LyricLine
 import com.homektv.tv.player.MicrophoneMonitor
+import com.homektv.tv.player.PlaybackEngine
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * TV 主界面。
@@ -82,7 +83,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         val recordGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (recordGranted) startMicrophoneMonitor()
         else onToast("未授予麦克风权限")
     }
@@ -101,16 +102,18 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     private var audioTrackCount: Int = 1
     private var lyricLines: List<LyricLine> = emptyList()
     private var lastLyricIndex = -1
+
     /** 上次上行播放进度的时间（elapsedRealtime）；切歌/重唱时必须重置。 */
     private var lastProgressSentAtMs = -1L
     private val clock = android.os.Handler(android.os.Looper.getMainLooper())
     private val clockTick = object : Runnable {
         override fun run() {
-            if (::binding.isInitialized) binding.txtClock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            if (::binding.isInitialized) binding.txtClock.text =
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
             clock.postDelayed(this, 30_000L)
         }
     }
-    private val menuHide = Runnable { binding.remoteMenu.visibility = View.GONE }
+    private val controlBarHide = Runnable { hidePlaybackControlBar() }
     private val progressHide = Runnable { hidePlaybackProgress() }
     private var recommendations: List<com.homektv.tv.net.SongDto> = emptyList()
     private var recommendationOffset = 0
@@ -154,7 +157,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         super.onCreate(savedInstanceState)
         config = AppConfig(this)
         val audioPreview = intent.action == "com.homektv.tv.action.AUDIO_PREVIEW" ||
-            intent.getBooleanExtra("audio_preview", false)
+                intent.getBooleanExtra("audio_preview", false)
 
         if (!config.isConfigured && !audioPreview) {
             startActivity(Intent(this, SetupActivity::class.java))
@@ -198,7 +201,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         microphoneMonitor = MicrophoneMonitor(this) { state ->
             runOnUiThread {
                 microphoneActive = state.active
-                updateMicrophoneButton()
+                updatePlaybackControlBar()
                 state.message?.let(::onToast)
                 if (state.active) onToast("麦克风已接入：${state.deviceName}")
             }
@@ -207,11 +210,14 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             overlay.visibility = View.GONE
             binding.root.addView(
                 overlay,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ),
             )
         }
 
-        setupRemoteMenu()
+        setupPlaybackControls()
         if (audioPreview) {
             renderAudioPreview()
         } else {
@@ -227,7 +233,10 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         binding.txtAudioTitle.text = "晴天"
         binding.txtAudioArtist.text = "周杰伦"
         binding.txtAudioNext.text = "接下来  海阔天空 · Beyond"
-        binding.txtAudioLyricCurrent.setLine(LyricLine(0L, "童年的荡秋千 随记忆一直晃到现在"), 10_000L)
+        binding.txtAudioLyricCurrent.setLine(
+            LyricLine(0L, "童年的荡秋千 随记忆一直晃到现在"),
+            10_000L
+        )
         binding.txtAudioLyricCurrent.updatePlayback(4_200L, false)
         binding.txtAudioLyricNext.text = "吹着前奏望着天空"
         binding.audioProgress.progress = 420
@@ -275,33 +284,76 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     private var lastBackAt = 0L
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && binding.playerView.visibility == View.VISIBLE) {
+        val controlBarWasVisible = binding.playbackControlBar.visibility == View.VISIBLE
+
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (binding.queueOverlay.visibility != View.VISIBLE) togglePlaybackProgress()
+            return true
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            binding.playerView.visibility == View.VISIBLE &&
+            binding.queueOverlay.visibility != View.VISIBLE &&
+            event.keyCode != KeyEvent.KEYCODE_BACK
+        ) {
             showPlaybackProgress()
         }
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
-            hideVocalPanel()
-            binding.remoteMenu.visibility = if (binding.remoteMenu.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            if (binding.remoteMenu.visibility == View.VISIBLE) binding.remotePlay.requestFocus()
-            resetMenuTimer()
-            return true
-        }
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK && binding.remoteMenu.visibility == View.VISIBLE) {
-            binding.remoteMenu.visibility = View.GONE
-            return true
-        }
-        if (binding.remoteMenu.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN) resetMenuTimer()
-        if (binding.queueOverlay.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            binding.queueOverlay.visibility = View.GONE
-            return true
-        }
-        // 原/伴唱选择栏：BACK 收起；可见期间方向键/确认键交给焦点系统（移动选择、点击生效）
-        if (binding.vocalPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                hideVocalPanel()
+
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (binding.playbackControlBar.visibility == View.VISIBLE) {
+                hidePlaybackProgress()
                 return true
             }
-            resetVocalTimer()
-            return super.dispatchKeyEvent(event)
+            if (binding.queueOverlay.visibility == View.VISIBLE) {
+                binding.queueOverlay.visibility = View.GONE
+                return true
+            }
+        }
+        if (binding.playbackControlBar.visibility == View.VISIBLE &&
+            binding.queueOverlay.visibility != View.VISIBLE &&
+            event.action == KeyEvent.ACTION_DOWN
+        ) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    // 这次按键是“呼出控制栏”的那一下：只打开，不激活第一项
+                    if (!controlBarWasVisible) return true
+                    if (!binding.playbackControlBar.hasFocus()) {
+                        binding.ctrlPlay.requestFocus()
+                        return true
+                    }
+                    // 焦点在控制项上时交给 View 自己处理确认/点击
+                    return super.dispatchKeyEvent(event)
+                }
+
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    // 首次显示/焦点丢失时，先落到第一项，再让下一次左右键移动
+                    if (!binding.playbackControlBar.hasFocus()) {
+                        binding.ctrlPlay.requestFocus()
+                        return true
+                    }
+                    // 走到最左后回到最右，避免焦点跑出控制栏
+                    if (binding.ctrlPlay.hasFocus()) {
+                        binding.ctrlMicrophone.requestFocus()
+                        return true
+                    }
+                    return super.dispatchKeyEvent(event)
+                }
+
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!binding.playbackControlBar.hasFocus()) {
+                        binding.ctrlPlay.requestFocus()
+                        return true
+                    }
+                    // 走到最右后回到最左
+                    if (binding.ctrlMicrophone.hasFocus()) {
+                        binding.ctrlPlay.requestFocus()
+                        return true
+                    }
+                    return super.dispatchKeyEvent(event)
+                }
+                // 单行控制栏，上下键不把焦点移出控制栏
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> return true
+            }
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
@@ -309,39 +361,42 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
                     changeVolume(10)
                     return true
                 }
+
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
                     changeVolume(-10)
                     return true
                 }
+
                 KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_MUTE -> {
                     sendControl("mute", "{\"muted\":${!currentMuted}}")
                     return true
                 }
+
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    togglePlayback()
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    sendControl("next")
+                    return true
+                }
             }
-            if (binding.remoteMenu.visibility != View.VISIBLE && binding.queueOverlay.visibility != View.VISIBLE) {
+            if (binding.playbackControlBar.visibility != View.VISIBLE &&
+                binding.queueOverlay.visibility != View.VISIBLE
+            ) {
                 when (event.keyCode) {
-                    // 确认键：屏幕下方弹出原唱/伴唱选择栏（参考主流 KTV 交互）
+                    // 确认键：呼出底部播放控制栏
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        showVocalPanel()
+                        showPlaybackProgress();
                         return true
                     }
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        togglePlayback()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                        sendControl("next")
-                        return true
-                    }
-                    // 左键直接切歌（按用户习惯，不再呼出队列；队列可从遥控菜单进入）
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        sendControl("next")
-                        return true
-                    }
+
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         changeVolume(5)
                         return true
                     }
+
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         changeVolume(-5)
                         return true
@@ -365,55 +420,20 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         binding.volumeOsd.postDelayed(volumeHide, 2_500L)
     }
 
-    // ---- 原唱/伴唱选择栏 ----
+    // ---- 播放页底部控制栏 ----
 
-    private val vocalHide = Runnable { binding.vocalPanel.visibility = View.GONE }
-
-    private fun showVocalPanel() {
-        updateVocalPanelSelection()
-        binding.vocalPanel.visibility = View.VISIBLE
-        (if (currentVocalMode == "original") binding.btnVocalOriginal else binding.btnVocalAccompaniment).requestFocus()
-        resetVocalTimer()
-    }
-
-    private fun hideVocalPanel() {
-        binding.vocalPanel.visibility = View.GONE
-    }
-
-    private fun resetVocalTimer() {
-        binding.vocalPanel.removeCallbacks(vocalHide)
-        binding.vocalPanel.postDelayed(vocalHide, 6_000L)
-    }
-
-    /** 当前生效模式金色高亮，另一个白色。 */
-    private fun updateVocalPanelSelection() {
-        val gold = resources.getColor(R.color.gold, null)
-        val white = resources.getColor(android.R.color.white, null)
-        val original = currentVocalMode == "original"
-        binding.btnVocalOriginal.setTextColor(if (original) gold else white)
-        binding.btnVocalAccompaniment.setTextColor(if (original) white else gold)
-    }
-
-    private fun setupRemoteMenu() {
-        binding.remotePlay.setOnClickListener { togglePlayback() }
-        binding.remoteNext.setOnClickListener { sendControl("next") }
-        binding.remoteRestart.setOnClickListener { sendControl("restart") }
-        binding.remoteVocal.setOnClickListener { toggleVocal() }
-        binding.remoteVolUp.setOnClickListener { changeVolume(10) }
-        binding.remoteVolDown.setOnClickListener { changeVolume(-10) }
-        binding.remoteMute.setOnClickListener { sendControl("mute", "{\"muted\":${!currentMuted}}") }
-        binding.remoteQueue.setOnClickListener { showQueueOverlay() }
-        binding.remoteMicrophone.setOnClickListener { toggleMicrophoneMonitor() }
-        updateMicrophoneButton()
+    private fun setupPlaybackControls() {
+        binding.ctrlPlay.setOnClickListener { togglePlayback() }
+        binding.ctrlNext.setOnClickListener { sendControl("next") }
+        binding.ctrlRestart.setOnClickListener { sendControl("restart") }
+        binding.ctrlVocal.setOnClickListener { toggleVocal() }
+        binding.ctrlVolumeUp.setOnClickListener { changeVolume(10) }
+        binding.ctrlVolumeDown.setOnClickListener { changeVolume(-10) }
+        binding.ctrlMute.setOnClickListener { sendControl("mute", "{\"muted\":${!currentMuted}}") }
+        binding.ctrlQueue.setOnClickListener { showQueueOverlay() }
+        binding.ctrlMicrophone.setOnClickListener { toggleMicrophoneMonitor() }
+        updatePlaybackControlBar()
         binding.queueClose.setOnClickListener { binding.queueOverlay.visibility = View.GONE }
-        binding.btnVocalOriginal.setOnClickListener {
-            sendControl("set_vocal", "{\"mode\":\"original\"}")
-            hideVocalPanel()
-        }
-        binding.btnVocalAccompaniment.setOnClickListener {
-            sendControl("set_vocal", "{\"mode\":\"accompaniment\"}")
-            hideVocalPanel()
-        }
         binding.queueNow.isFocusable = true
         binding.queueNow.setOnLongClickListener {
             if (hasCurrentSong) confirmControl("切掉当前歌曲", "确定切换到下一首吗？", "next")
@@ -421,9 +441,70 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         }
     }
 
-    private fun resetMenuTimer() {
-        binding.remoteMenu.removeCallbacks(menuHide)
-        binding.remoteMenu.postDelayed(menuHide, 10_000L)
+    private fun togglePlaybackProgress() {
+        if (binding.playProgress.isVisible) {
+            hidePlaybackProgress()
+        } else {
+            showPlaybackProgress()
+        }
+    }
+
+    private fun showPlaybackControlBar() {
+        if (binding.playerView.visibility != View.VISIBLE || binding.ktvOverlay.visibility != View.VISIBLE) return
+        val wasVisible = binding.playbackControlBar.visibility == View.VISIBLE
+        binding.playbackControlBar.visibility = View.VISIBLE
+        binding.imgMiniQr.visibility = View.GONE
+        binding.txtMiniQrLabel.visibility = View.GONE
+        updatePlaybackControlBar()
+        // 已经在显示时不要反复抢焦点，否则每次按键都会把焦点重置到第一项，左右键无法移动。
+        if (!wasVisible) {
+            binding.ctrlPlay.requestFocus()
+            binding.playbackControlBar.post {
+                if (binding.playbackControlBar.visibility == View.VISIBLE &&
+                    !binding.playbackControlBar.hasFocus()
+                ) {
+                    binding.ctrlPlay.requestFocus()
+                }
+            }
+        }
+    }
+
+    private fun hidePlaybackControlBar() {
+        binding.playbackControlBar.visibility = View.GONE
+        binding.playbackControlBar.clearFocus()
+        binding.imgMiniQr.visibility = View.VISIBLE
+        binding.txtMiniQrLabel.visibility = View.VISIBLE
+    }
+
+    private fun resetPlaybackProgressTimer() {
+        clock.removeCallbacks(progressHide)
+        clock.postDelayed(progressHide, PROGRESS_HIDE_DELAY_MS)
+    }
+
+    /** 控制栏文字/图标跟随播放、静音、原伴唱、麦克风状态。 */
+    private fun updatePlaybackControlBar() {
+        if (!::binding.isInitialized) return
+        val playing = currentPlaybackState == "playing"
+        binding.ctrlPlayIcon.setImageResource(if (playing) R.drawable.ic_control_pause else R.drawable.ic_control_play)
+        binding.ctrlPlayLabel.setText(if (playing) R.string.control_pause else R.string.control_play)
+        binding.ctrlVocalLabel.setText(
+            if (currentVocalMode == "original") R.string.control_vocal_original
+            else R.string.control_vocal_accompaniment,
+        )
+        binding.ctrlVocalIcon.setImageResource(
+            if (currentVocalMode == "original") R.drawable.ic_control_vocal_original
+            else R.drawable.ic_control_vocal_accompaniment,
+        )
+        binding.ctrlMuteLabel.setText(if (currentMuted) R.string.control_unmute else R.string.control_mute)
+        binding.ctrlMuteIcon.setImageResource(
+            if (currentMuted) R.drawable.ic_control_unmute else R.drawable.ic_control_mute,
+        )
+        binding.ctrlMicrophoneLabel.setText(
+            if (microphoneActive) R.string.control_mic_on else R.string.control_mic_off,
+        )
+        binding.ctrlMicrophoneIcon.setImageResource(
+            if (microphoneActive) R.drawable.ic_control_mic_on else R.drawable.ic_control_mic_off,
+        )
     }
 
     private fun toggleMicrophoneMonitor() {
@@ -431,7 +512,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             config.microphoneMonitorEnabled = false
             microphoneMonitor?.stop()
             microphoneActive = false
-            updateMicrophoneButton()
+            updatePlaybackControlBar()
             onToast("麦克风监听已关闭")
         } else {
             config.microphoneMonitorEnabled = true
@@ -447,7 +528,8 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             val bluetoothInputPresent = microphoneMonitor?.externalInputs()
                 ?.any(com.homektv.tv.player.MicrophoneInputSelector::isBluetoothInput) == true
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bluetoothInputPresent &&
-                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
             }
         }
@@ -456,12 +538,7 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     }
 
     private fun startMicrophoneMonitor() {
-        if (microphoneMonitor?.start() != true) updateMicrophoneButton()
-    }
-
-    private fun updateMicrophoneButton() {
-        if (!::binding.isInitialized) return
-        binding.remoteMicrophone.text = if (microphoneActive) "麦克风：开" else "麦克风：关"
+        if (microphoneMonitor?.start() != true) updatePlaybackControlBar()
     }
 
     private fun applyVideoScaleMode(mode: String) {
@@ -482,7 +559,10 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
 
     /** 原唱 ↔ 伴唱切换（遥控菜单按钮与方向下键共用）。 */
     private fun toggleVocal() {
-        sendControl("set_vocal", "{\"mode\":\"${if (currentVocalMode == "original") "accompaniment" else "original"}\"}")
+        sendControl(
+            "set_vocal",
+            "{\"mode\":\"${if (currentVocalMode == "original") "accompaniment" else "original"}\"}"
+        )
     }
 
     private fun changeVolume(delta: Int) {
@@ -491,13 +571,18 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     }
 
     private fun showQueueOverlay() {
-        binding.remoteMenu.visibility = View.GONE
+        hidePlaybackControlBar()
         binding.queueOverlay.visibility = View.VISIBLE
         val target = binding.queueList.getChildAt(0) ?: binding.queueClose
         target.requestFocus()
     }
 
-    private fun confirmControl(title: String, message: String, action: String, params: String = "{}") {
+    private fun confirmControl(
+        title: String,
+        message: String,
+        action: String,
+        params: String = "{}"
+    ) {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
@@ -547,7 +632,8 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
     }
 
     private fun showUpdateDialog(version: String, apk: ApkPackageInfo) {
-        val size = if (apk.size > 0) " · %.1f MB".format(Locale.US, apk.size / 1024.0 / 1024.0) else ""
+        val size =
+            if (apk.size > 0) " · %.1f MB".format(Locale.US, apk.size / 1024.0 / 1024.0) else ""
         AlertDialog.Builder(this)
             .setTitle("发现 Android TV 新版本")
             .setMessage("当前版本 ${BuildConfig.VERSION_NAME}\n服务端版本 $version\n安装包 ${apk.abi}$size")
@@ -617,8 +703,8 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         currentVolume = snapshot.volume
         currentMuted = snapshot.muted
         currentVocalMode = snapshot.vocalMode
-        if (binding.vocalPanel.visibility == View.VISIBLE) updateVocalPanelSelection()
         currentPlaybackState = snapshot.state
+        updatePlaybackControlBar()
         val lyricsPlaying = snapshot.state == "playing"
         binding.txtLyricPrevious.updatePlayback(engine?.currentPositionMs ?: 0L, lyricsPlaying)
         binding.txtAudioLyricCurrent.updatePlayback(engine?.currentPositionMs ?: 0L, lyricsPlaying)
@@ -638,12 +724,18 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
 
     private fun renderQueue(snapshot: QueueSnapshot) {
         val now = snapshot.playing?.song
-        binding.queueNow.text = if (now == null) "当前演唱：暂无" else "正在演唱  ${now.title} · ${now.artist}"
+        binding.queueNow.text =
+            if (now == null) "当前演唱：暂无" else "正在演唱  ${now.title} · ${now.artist}"
         binding.queueList.removeAllViews()
         snapshot.list.forEachIndexed { index, item ->
             val song = item.song ?: return@forEachIndexed
             val row = TextView(this).apply {
-                text = "%02d    %s · %s    %s".format(index + 1, song.title, song.artist, item.orderedByNick ?: "")
+                text = "%02d    %s · %s    %s".format(
+                    index + 1,
+                    song.title,
+                    song.artist,
+                    item.orderedByNick ?: ""
+                )
                 textSize = 20f
                 setTextColor(getColor(R.color.dim))
                 setPadding(18, 20, 18, 20)
@@ -750,9 +842,11 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             if (currentQueueId != targetQueueId) return@launch
             if (audioMode) {
                 mediaApi.fetchCover(songId)?.let { bytes ->
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { binding.imgAudioCover.setImageBitmap(it) }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?.let { binding.imgAudioCover.setImageBitmap(it) }
                 }
-                if (lyricLines.isNotEmpty()) binding.txtAudioLyricNext.text = lyricLines.first().text
+                if (lyricLines.isNotEmpty()) binding.txtAudioLyricNext.text =
+                    lyricLines.first().text
             }
             eng.applyVolume(volume, muted)
             eng.play(file.id, mediaApi.streamUrl(file.id))
@@ -820,8 +914,10 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             applyStandbyContent(content)
             val libraryCount = mediaApi.fetchLibraryCount()
             binding.txtLibraryStat.text = "曲库 ${libraryCount ?: recommendations.size} 首"
-            binding.recommendationRow.visibility = if (recommendations.isEmpty()) View.GONE else View.VISIBLE
-            binding.txtRecommendationsEmpty.visibility = if (recommendations.isEmpty()) View.VISIBLE else View.GONE
+            binding.recommendationRow.visibility =
+                if (recommendations.isEmpty()) View.GONE else View.VISIBLE
+            binding.txtRecommendationsEmpty.visibility =
+                if (recommendations.isEmpty()) View.VISIBLE else View.GONE
             if (recommendations.isNotEmpty()) renderRecommendationCards()
         }
     }
@@ -834,8 +930,10 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         binding.txtStandbyWelcome.text = content.welcomeText
         binding.txtStandbySubtitle.text = content.subtitle
         recommendations = content.songs.sortedByDescending { it.coverUrl != null }
-        binding.recommendationRow.visibility = if (recommendations.isEmpty()) View.GONE else View.VISIBLE
-        binding.txtRecommendationsEmpty.visibility = if (recommendations.isEmpty()) View.VISIBLE else View.GONE
+        binding.recommendationRow.visibility =
+            if (recommendations.isEmpty()) View.GONE else View.VISIBLE
+        binding.txtRecommendationsEmpty.visibility =
+            if (recommendations.isEmpty()) View.VISIBLE else View.GONE
         if (recommendations.isNotEmpty()) renderRecommendationCards()
         if (content.logoUrl == null) {
             binding.imgStandbyLogo.setImageResource(R.drawable.home_ktv_logo)
@@ -843,7 +941,8 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             binding.txtBrandName.visibility = View.VISIBLE
         } else {
             lifecycleScope.launch {
-                val bitmap = mediaApi.fetchUrl(content.logoUrl)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                val bitmap = mediaApi.fetchUrl(content.logoUrl)
+                    ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 if (bitmap != null) {
                     binding.imgStandbyLogo.setImageBitmap(bitmap)
                     binding.imgStandbyLogo.visibility = View.VISIBLE
@@ -884,7 +983,10 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(9), 0, 0, 0)
             }
-            card.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            card.addView(
+                labels,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            )
             labels.addView(TextView(this).apply {
                 text = song.title
                 setTextColor(getColor(android.R.color.white))
@@ -919,11 +1021,18 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         binding.standbyPanel.visibility = View.GONE
         binding.ktvOverlay.visibility = if (audioMode) View.GONE else View.VISIBLE
         binding.audioOverlay.visibility = if (audioMode) View.VISIBLE else View.GONE
+        binding.imgMiniQr.visibility = View.VISIBLE
+        binding.txtMiniQrLabel.visibility = View.VISIBLE
+        if (audioMode) {
+            binding.playbackControlBar.visibility = View.GONE
+            binding.playbackControlBar.clearFocus()
+        }
         showPlaybackProgress()
     }
 
     private fun showStandby() {
         binding.playerView.visibility = View.GONE
+        hidePlaybackControlBar()
         binding.standbyPanel.visibility = View.VISIBLE
         binding.ktvOverlay.visibility = View.GONE
         binding.audioOverlay.visibility = View.GONE
@@ -942,12 +1051,14 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             binding.txtLyricPrevious.visibility = View.VISIBLE
             binding.txtLyricCurrent.visibility = View.VISIBLE
         }
+        showPlaybackControlBar();
         clock.removeCallbacks(progressHide)
         clock.postDelayed(progressHide, PROGRESS_HIDE_DELAY_MS)
     }
 
     private fun hidePlaybackProgress() {
         if (!::binding.isInitialized) return
+        hidePlaybackControlBar();
         binding.playerInfoPanel.visibility = View.GONE
         binding.playProgress.visibility = View.GONE
         val audioMode = binding.audioOverlay.visibility == View.VISIBLE
@@ -972,11 +1083,12 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
         binding.txtOrderedBy.text = current.orderedByNick?.let { "$it 点" } ?: ""
         val next = snapshot.list.firstOrNull { it.status == "waiting" }
         binding.nextPanel.visibility = if (next?.song != null) View.VISIBLE else View.GONE
-        binding.txtNextSong.text = next?.song?.let { "${it.title} · ${next.orderedByNick ?: ""}" } ?: ""
+        binding.txtNextSong.text =
+            next?.song?.let { "${it.title} · ${next.orderedByNick ?: ""}" } ?: ""
         binding.txtAudioNext.text = next?.song?.let { "接下来  ${it.title} · ${it.artist}" } ?: ""
         // lyric timeline is delivered separately in the next lyric task; use the title as a temporary fallback.
         if (lyricLines.isEmpty()) {
-            binding.txtLyricCurrent.text = song.title
+            binding.txtLyricCurrent.text = ""
             binding.txtLyricPrevious.setLine(null, 0L)
         }
         binding.txtVocalMode.text = if (song.hasVocalTrack) {
@@ -987,7 +1099,8 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
 
     private fun updateProgress(positionMs: Long) {
         val duration = engine?.durationMs ?: 0L
-        binding.playProgress.progress = if (duration > 0) ((positionMs * 1000) / duration).toInt().coerceIn(0, 1000) else 0
+        binding.playProgress.progress =
+            if (duration > 0) ((positionMs * 1000) / duration).toInt().coerceIn(0, 1000) else 0
         binding.audioProgress.progress = binding.playProgress.progress
         binding.txtAudioElapsed.text = formatMs(positionMs)
         binding.txtAudioDuration.text = formatMs(duration)
@@ -1014,7 +1127,10 @@ class MainActivity : AppCompatActivity(), KtvSocket.Listener {
             binding.txtLyricCurrent.text = lyricLines.getOrNull(index + 1)?.text.orEmpty()
             if (binding.audioOverlay.visibility == View.VISIBLE) {
                 binding.txtAudioLyricCurrent.setLine(lyricLines[index], lineEndMs)
-                binding.txtAudioLyricCurrent.updatePlayback(positionMs, currentPlaybackState == "playing")
+                binding.txtAudioLyricCurrent.updatePlayback(
+                    positionMs,
+                    currentPlaybackState == "playing"
+                )
                 binding.txtAudioLyricNext.text = lyricLines.getOrNull(index + 1)?.text.orEmpty()
             }
         }
