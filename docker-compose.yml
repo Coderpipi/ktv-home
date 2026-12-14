@@ -34,6 +34,8 @@ services:
       dockerfile: backend/Dockerfile
       args:
         BASE_REGISTRY: ${KTV_IMAGE_REGISTRY:-docker.m.daocloud.io}
+        KTV_RELEASE_VERSION: ${KTV_RELEASE_VERSION}
+        KTV_RELEASE_VERSION_CODE: ${KTV_RELEASE_VERSION_CODE}
     image: ${KTV_APP_IMAGE:-home-ktv:latest}
     container_name: ${KTV_APP_CONTAINER_NAME:-ktv-app}
     environment:
