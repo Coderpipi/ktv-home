@@ -1,34 +1,31 @@
 package com.homektv.web;
 
+import com.homektv.domain.AppUser;
 import com.homektv.domain.PlayHistory;
-import com.homektv.repo.PlayHistoryRepository;
-import com.homektv.repo.AppUserRepository;
-import com.homektv.repo.SongRepository;
+import com.homektv.domain.QueueItem;
 import com.homektv.queue.PlaybackService;
 import com.homektv.queue.QueueService;
 import com.homektv.queue.SnapshotService;
 import com.homektv.queue.UserService;
-import com.homektv.domain.QueueItem;
-import com.homektv.domain.AppUser;
+import com.homektv.repo.AppUserRepository;
+import com.homektv.repo.PlayHistoryRepository;
+import com.homektv.repo.SongRepository;
 import com.homektv.web.dto.RecentHistoryDto;
 import com.homektv.web.dto.SongDto;
 import com.homektv.ws.WsBroadcaster;
 import com.homektv.ws.WsEvent;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 已播历史（P3.2，详设§7 H5-05）：今晚已唱列表，供「再唱一遍」（前端用 song id 再点歌）。
- *
+ * <p>
  * Playback history (P3.2, detail design §7 H5-05): tonight's already-sung list,
  * used for "sing again" (the frontend re-orders by song id).
  */
@@ -47,7 +44,7 @@ public class HistoryController {
 
     /**
      * 构造函数，注入所有依赖服务与仓库。
-     *
+     * <p>
      * Constructor, injects all dependent services and repositories.
      */
     public HistoryController(PlayHistoryRepository historyRepo, SongRepository songRepo,
@@ -66,8 +63,9 @@ public class HistoryController {
 
     /**
      * 查询最近 50 条已播歌曲记录。
-     *
+     * <p>
      * Returns the most recent 50 playback history entries as song DTOs.
+     *
      * @return 最近已播歌曲列表 / the recent playback song list
      */
     @GetMapping("/history")
@@ -76,14 +74,24 @@ public class HistoryController {
         for (PlayHistory h : historyRepo.findTop50ByOrderByPlayedAtDesc()) {
             songRepo.findById(h.getSongId()).ifPresent(s -> out.add(SongDto.from(s)));
         }
-        return out;
+
+        return new ArrayList<>(
+                out.stream()
+                        .collect(Collectors.toMap(
+                                SongDto::id,
+                                Function.identity(),
+                                (existing, replacement) -> existing, // 重复时保留先出现的
+                                LinkedHashMap::new))
+                        .values()
+        );
     }
 
     /**
      * 查询最近播放记录（含演唱者昵称和是否为当前用户所点），支持仅看我的。
-     *
+     * <p>
      * Returns recent playback history with singer nickname and ownership info,
      * optionally filtered to the current user's own entries.
+     *
      * @param clientToken 客户端令牌，用于识别当前用户 / client token to identify the current user
      * @param mine        是否只返回当前用户点播的记录 / whether to return only the current user's entries
      * @return 最近播放记录列表 / the recent playback history list
@@ -108,9 +116,10 @@ public class HistoryController {
 
     /**
      * 「再唱一遍」：根据历史记录重新点歌，加入播放队列并广播状态更新。
-     *
+     * <p>
      * "Sing again": re-orders the song from history, enqueues it,
      * and broadcasts queue / playback status updates.
+     *
      * @param historyId 历史记录 ID / the history record ID
      * @param request   包含 clientToken 和是否强插的请求体 / request body with client token and force flag
      * @return 包含 queueId、排队位置和队列快照的 map / map with queueId, position, and snapshot
@@ -129,5 +138,6 @@ public class HistoryController {
         return Map.of("queueId", item.getId(), "position", position, "snapshot", snapshot);
     }
 
-    public record RepeatRequest(String clientToken, boolean force) {}
+    public record RepeatRequest(String clientToken, boolean force) {
+    }
 }
