@@ -93,12 +93,12 @@ public class PlaybackService {
 
     @Transactional
     public PlayerState onPlayError(Long fileId) {
-        if (fileId != null) {
-            fileRepo.findById(fileId).ifPresent(file -> {
-                file.setValid(false);
-                fileRepo.save(file);
-            });
-        }
+//        if (fileId != null) {
+//            fileRepo.findById(fileId).ifPresent(file -> {
+//                file.setValid(false);
+//                fileRepo.save(file);
+//            });
+//        }
         PlayerState ps = playerRepo.getSingleton();
         markCurrent(ps, QueueService.SKIPPED, false);
         advanceToNext(ps);
